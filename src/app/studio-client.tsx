@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Activity, Bot, CheckCheck, ChevronDown, CircleHelp, Code2, ExternalLink, FolderGit2, Github, Menu, MessageSquare, MoreHorizontal, Paperclip, Plus, Search, Send, Settings2, ShieldCheck, Sparkles, TestTube2, Workflow, X, LoaderCircle, ArrowUpRight, AlertCircle, CheckCircle2, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { Activity, Bot, CheckCheck, ChevronDown, CircleHelp, Code2, ExternalLink, FolderGit2, Github, MessageSquare, MoreHorizontal, Paperclip, Plus, Search, Send, Settings2, ShieldCheck, Sparkles, TestTube2, Workflow, X, LoaderCircle, ArrowUpRight, AlertCircle, CheckCircle2, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 
 type Repo = { fullName: string; description: string | null; url: string; defaultBranch: string; visibility: string; stars: number; forks: number; openIssues: number; updatedAt: string; languages: string[]; latestCommit: { sha: string; message: string } | null };
 type Project = { id: string; repository: Repo; addedAt: string };
