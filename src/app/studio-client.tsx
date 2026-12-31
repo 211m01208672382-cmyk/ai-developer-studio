@@ -1,105 +1,115 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { Activity, Bot, Boxes, CheckCheck, CircleHelp, Cloud, Code2, ExternalLink, FolderGit2, GitBranch, Github, LockKeyhole, Plus, Search, Settings2, ShieldCheck, Sparkles, TestTube2, Workflow, X, LoaderCircle, ArrowUpRight, AlertCircle, CheckCircle2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Activity, Bot, CheckCheck, ChevronDown, CircleHelp, Code2, ExternalLink, FolderGit2, Github, Menu, MessageSquare, MoreHorizontal, Paperclip, Plus, Search, Send, Settings2, ShieldCheck, Sparkles, TestTube2, Workflow, X, LoaderCircle, ArrowUpRight, AlertCircle, CheckCircle2, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 
 type Repo = { fullName: string; description: string | null; url: string; defaultBranch: string; visibility: string; stars: number; forks: number; openIssues: number; updatedAt: string; languages: string[]; latestCommit: { sha: string; message: string } | null };
 type Project = { id: string; repository: Repo; addedAt: string };
-const initialModules = [
-  { icon: Search, title: "تحليل المشاريع", description: "فحص بيانات المستودع واللغات والفرع وآخر تحديث", state: "متاح للفحص", active: true },
-  { icon: TestTube2, title: "الاختبارات", description: "عرض حالة اختبارات CI الموجودة في GitHub Actions", state: "المرحلة التالية", active: false },
-  { icon: GitBranch, title: "ربط GitHub", description: "إضافة مستودع عام للفحص بالقراءة فقط", state: "متاح", active: true },
-  { icon: ShieldCheck, title: "مركز الموافقات", description: "مراجعة التغييرات قبل اعتمادها", state: "قيد التجهيز", active: false }
-];
+type Message = { role: "user" | "assistant"; content: string };
+type Chat = { id: string; title: string; messages: Message[]; updatedAt: number };
+const STORAGE = "ai-developer-studio.chats.v1";
+const PROJECTS = "ai-developer-studio.projects";
+const welcome: Message = { role: "assistant", content: "أهلاً بك! أنا مساحة التطوير الذكية الخاصة بك. أستطيع مساعدتك في فهم الكود، تحليل الأخطاء، تخطيط الميزات ومراجعة التعديلات.\n\nاربط مستودع GitHub من القائمة الجانبية للبدء. لن أطبّق أي تعديل على مشروعك دون موافقتك." };
 
 export default function StudioClient() {
-  const [tab, setTab] = useState("overview");
+  const [tab, setTab] = useState("chat");
+  const [chats, setChats] = useState<Chat[]>([]);
+  const [activeId, setActiveId] = useState("");
+  const [draft, setDraft] = useState("");
+  const [model, setModel] = useState("gpt-4o-mini");
+  const [modelOpen, setModelOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sending, setSending] = useState(false);
+  const [aiReady, setAiReady] = useState<boolean | null>(null);
   const [showAdd, setShowAdd] = useState(false);
   const [repositoryInput, setRepositoryInput] = useState("");
   const [query, setQuery] = useState("");
   const [projects, setProjects] = useState<Project[]>([]);
-  const [projectsLoaded, setProjectsLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [selected, setSelected] = useState<Project | null>(null);
+  const bottomRef = useRef<HTMLDivElement>(null);
+  const activeChat = chats.find(c => c.id === activeId) ?? null;
+  const messages = activeChat?.messages ?? [welcome];
+
   useEffect(() => {
     try {
-      const saved = window.localStorage.getItem("ai-developer-studio.projects");
-      if (saved) setProjects(JSON.parse(saved) as Project[]);
-    } catch {
-      window.localStorage.removeItem("ai-developer-studio.projects");
-    } finally {
-      setProjectsLoaded(true);
-    }
+      const savedChats = localStorage.getItem(STORAGE);
+      const parsed = savedChats ? JSON.parse(savedChats) as Chat[] : [];
+      if (parsed.length) { setChats(parsed); setActiveId(parsed[0].id); }
+      else { const first = { id: crypto.randomUUID(), title: "محادثة جديدة", messages: [welcome], updatedAt: Date.now() }; setChats([first]); setActiveId(first.id); }
+      const savedProjects = localStorage.getItem(PROJECTS);
+      if (savedProjects) setProjects(JSON.parse(savedProjects) as Project[]);
+    } catch { /* start with an empty local workspace */ }
+    fetch("/api/health").then(r => r.json()).then(data => setAiReady(data.aiEngine === "configured")).catch(() => setAiReady(false));
   }, []);
+  useEffect(() => { if (chats.length) localStorage.setItem(STORAGE, JSON.stringify(chats)); }, [chats]);
+  useEffect(() => { localStorage.setItem(PROJECTS, JSON.stringify(projects)); }, [projects]);
+  useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [activeId, activeChat?.messages.length, sending]);
+  const filteredChats = useMemo(() => chats.filter(c => c.title.toLowerCase().includes(query.toLowerCase())), [chats, query]);
+  const filteredProjects = useMemo(() => projects.filter(p => p.repository.fullName.toLowerCase().includes(query.toLowerCase())), [projects, query]);
 
-  useEffect(() => {
-    if (projectsLoaded) window.localStorage.setItem("ai-developer-studio.projects", JSON.stringify(projects));
-  }, [projects, projectsLoaded]);
-
-  const filtered = useMemo(() => projects.filter(p => p.repository.fullName.toLowerCase().includes(query.toLowerCase())), [projects, query]);
-
+  function newChat() {
+    const chat = { id: crypto.randomUUID(), title: "محادثة جديدة", messages: [welcome], updatedAt: Date.now() };
+    setChats(current => [chat, ...current]); setActiveId(chat.id); setDraft(""); setTab("chat"); setSidebarOpen(false);
+  }
+  function updateChat(id: string, updater: (chat: Chat) => Chat) { setChats(current => current.map(c => c.id === id ? updater(c) : c)); }
+  async function sendMessage(text = draft) {
+    const content = text.trim(); if (!content || sending || !activeChat) return;
+    const id = activeChat.id;
+    const prior = activeChat.messages.filter(m => m !== welcome || activeChat.messages.length > 1);
+    const next = [...prior, { role: "user" as const, content }];
+    updateChat(id, c => ({ ...c, title: c.title === "محادثة جديدة" ? content.slice(0, 38) : c.title, messages: [...c.messages.filter((m,i) => !(i===0 && m===welcome && c.messages.length===1)), {role:"user",content}], updatedAt: Date.now() }));
+    setDraft(""); setSending(true);
+    try {
+      const response = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model, messages: next }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "تعذر الحصول على رد من المساعد.");
+      updateChat(id, c => ({ ...c, messages: [...c.messages, { role: "assistant", content: data.reply }], updatedAt: Date.now() }));
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "حدث خطأ أثناء الاتصال.";
+      updateChat(id, c => ({ ...c, messages: [...c.messages, { role: "assistant", content: "تعذر إكمال الطلب: " + message + "\n\nيمكنك المحاولة مرة أخرى بعد إعداد اتصال مزود الذكاء الاصطناعي." }], updatedAt: Date.now() }));
+    } finally { setSending(false); }
+  }
   async function addRepository(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setLoading(true); setError(""); setNotice("");
+    event.preventDefault(); setLoading(true); setError(""); setNotice("");
     try {
       const response = await fetch("/api/github/inspect", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ repository: repositoryInput }) });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "تعذر فحص المستودع.");
+      const data = await response.json(); if (!response.ok) throw new Error(data.error || "تعذر فحص المستودع.");
       const repo = data.repository as Repo;
-      if (projects.some(p => p.repository.fullName.toLowerCase() === repo.fullName.toLowerCase())) {
-        setError("هذا المستودع مضاف بالفعل إلى مساحة العمل.");
-        return;
-      }
+      if (projects.some(p => p.repository.fullName.toLowerCase() === repo.fullName.toLowerCase())) { setError("هذا المستودع مضاف بالفعل."); return; }
       const project = { id: repo.fullName, repository: repo, addedAt: new Date().toISOString() };
-      setProjects(current => [project, ...current]);
-      setSelected(project);
-      setRepositoryInput("");
-      setShowAdd(false);
-      setTab("projects");
-      setNotice("تمت قراءة بيانات المستودع بنجاح. لم يتم تعديل أي ملف.");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "حدث خطأ غير متوقع.");
-    } finally { setLoading(false); }
+      setProjects(current => [project, ...current]); setRepositoryInput(""); setShowAdd(false); setTab("projects"); setNotice("تمت قراءة بيانات المستودع بنجاح دون تعديل ملفاته.");
+    } catch (e) { setError(e instanceof Error ? e.message : "حدث خطأ غير متوقع."); } finally { setLoading(false); }
   }
+  const nav = [{id:"chat",label:"المحادثة",icon:MessageSquare},{id:"projects",label:"المشاريع",icon:Code2},{id:"tasks",label:"مهام الوكيل",icon:Workflow},{id:"approvals",label:"الموافقات",icon:CheckCheck},{id:"settings",label:"الإعدادات",icon:Settings2}];
+  const current = nav.find(n => n.id === tab)?.label ?? "المحادثة";
 
-  const nav = [
-    { id: "overview", label: "نظرة عامة", icon: Boxes },
-    { id: "projects", label: "المشاريع", icon: Code2 },
-    { id: "tasks", label: "مهام الوكيل", icon: Workflow },
-    { id: "approvals", label: "الموافقات", icon: CheckCheck },
-    { id: "settings", label: "الإعدادات", icon: Settings2 }
-  ];
-  const current = nav.find(item => item.id === tab)?.label ?? "نظرة عامة";
-
-  return <main className="shell">
-    <aside className="sidebar">
-      <div className="brand"><div className="brand-mark"><Bot size={23}/></div><div><b>AI Developer</b><small>STUDIO</small></div></div>
-      <div className="side-label">مساحة العمل</div>
-      {nav.map(item => { const Icon = item.icon; return <button key={item.id} className={`nav-item ${tab === item.id ? "active" : ""}`} onClick={() => setTab(item.id)}><Icon size={18}/>{item.label}{item.id === "projects" && projects.length > 0 ? <span className="nav-count">{projects.length}</span> : null}</button>; })}
-      <div className="sidebar-bottom"><div className="secure-dot"/><span>وضع الموافقة مطلوب</span></div>
-    </aside>
-    <section className="content">
-      <header className="topbar"><div className="crumb">مساحة العمل <span>/</span> {current}</div><div className="top-actions"><span className="plan"><Cloud size={15}/> خطة البداية المجانية</span><div className="avatar">AD</div></div></header>
-      <div className="page">
-        {notice && <div className="inline-success"><CheckCircle2 size={17}/>{notice}<button onClick={() => setNotice("")} aria-label="إغلاق"><X size={15}/></button></div>}
-        {tab === "overview" && <>
-          <div className="welcome"><div><div className="eyebrow"><Sparkles size={15}/> بيئة تطوير ذكية</div><h1>مرحباً بك في AI Developer Studio</h1><p>أضف مشروع GitHub، افحصه، وتابع حالة التطوير من مساحة واحدة.</p></div><div className="hero-icon"><Bot size={42}/><i/></div></div>
-          <div className="notice"><LockKeyhole size={19}/><div><b>الحماية أولاً: الفحص الحالي للقراءة فقط</b><p>يمكنك إضافة مستودعات عامة وفحص بياناتها. لا يتم تعديل الكود أو قاعدة البيانات تلقائياً.</p></div></div>
-          <div className="action-row"><div><h2>ابدأ العمل على مشروع</h2><p>أضف مستودع GitHub لعرض معلوماته في مساحة العمل.</p></div><button className="primary-button" onClick={() => { setShowAdd(true); setError(""); }}><Plus size={17}/> إضافة مشروع</button></div>
-          <div className="section-heading"><div><h2>وحدات النظام</h2><p>الوحدات المتاحة وحالة تجهيزها</p></div><span className="version">الإصدار 0.2.0</span></div>
-          <div className="module-grid">{initialModules.map(item => { const Icon = item.icon; return <article className="module" key={item.title}><div className="module-head"><div className="module-icon"><Icon size={20}/></div><span className={`module-state ${item.active ? "available" : ""}`}>{item.state}</span></div><h3>{item.title}</h3><p>{item.description}</p></article>; })}</div>
-          <div className="bottom-grid"><article className="panel"><div className="panel-title"><Activity size={18}/><h2>حالة مساحة العمل</h2></div><div className="progress-row"><span>واجهة تفاعلية</span><b>متاحة</b></div><div className="progress"><i style={{width:"100%"}}/></div><div className="progress-row"><span>فحص مستودعات عامة</span><b>متاح</b></div><div className="progress"><i style={{width:"100%"}}/></div><div className="progress-row"><span>تشغيل اختبارات داخل بيئة معزولة</span><b className="muted">قيد التطوير</b></div><div className="progress"><i style={{width:"0%"}}/></div></article><article className="panel help"><div className="panel-title"><CircleHelp size={18}/><h2>كيف تبدأ؟</h2></div><p>اضغط إضافة مشروع، والصق رابط مستودع GitHub عام. سنقرأ بياناته ونضيفه إلى قائمة مشاريعك.</p><div className="safe-label"><ShieldCheck size={16}/> لا تغييرات على المستودع أثناء الفحص</div></article></div>
-        </>}
-        {tab === "projects" && <><div className="page-heading"><div><div className="eyebrow"><FolderGit2 size={15}/> مساحة المشاريع</div><h1>مشاريعك</h1><p>المستودعات التي أضفتها إلى مساحة العمل.</p></div><button className="primary-button" onClick={() => {setShowAdd(true);setError("");}}><Plus size={17}/> إضافة مشروع</button></div><div className="search-box"><Search size={17}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="ابحث باسم المستودع..."/></div>{filtered.length === 0 ? <div className="empty-state"><FolderGit2 size={35}/><h3>{projects.length ? "لا توجد نتائج" : "لم تضف أي مشروع بعد"}</h3><p>{projects.length ? "جرّب كلمة بحث مختلفة." : "ابدأ بإضافة مستودع GitHub عام لفحصه."}</p><button className="primary-button" onClick={() => setShowAdd(true)}><Plus size={16}/> إضافة مشروع</button></div> : <div className="project-list">{filtered.map(project => <button className="project-card" key={project.id} onClick={() => setSelected(project)}><div className="project-icon"><Github size={22}/></div><div className="project-main"><b>{project.repository.fullName}</b><span>{project.repository.description || "لا يوجد وصف للمستودع"}</span><small>الفرع: {project.repository.defaultBranch} · {project.repository.languages.join("، ") || "لغة غير محددة"}</small></div><ArrowUpRight size={18}/></button>)}</div>}</>}
-        {tab === "tasks" && <div className="empty-state"><Workflow size={35}/><h1>مهام الوكيل</h1><p>هذه الوحدة لم تُفعّل بعد. لن نعرض مهام وهمية أو ندّعي تشغيل وكيل غير مربوط.</p><span className="module-state">تحتاج ربط مزود ذكاء اصطناعي وبيئة تنفيذ آمنة</span></div>}
-        {tab === "approvals" && <div className="empty-state"><ShieldCheck size={35}/><h1>مركز الموافقات</h1><p>سيتم عرض تغييرات الملفات ونتائج الاختبارات هنا قبل اعتماد أي تعديل.</p><span className="module-state">لا توجد تغييرات معلّقة</span></div>}
-        {tab === "settings" && <><div className="page-heading"><div><div className="eyebrow"><Settings2 size={15}/> التفضيلات</div><h1>الإعدادات</h1><p>سياسة الأمان الحالية لمساحة العمل.</p></div></div><div className="panel settings-panel"><div className="settings-line"><div><b>الموافقة قبل التعديل</b><p>يجب مراجعة التغييرات قبل تطبيقها على أي مشروع.</p></div><span className="toggle-on">مفعّل</span></div><div className="settings-line"><div><b>فحص المستودعات</b><p>قراءة بيانات المستودعات العامة فقط في هذه المرحلة.</p></div><span className="toggle-on">قراءة فقط</span></div><div className="settings-line"><div><b>بيانات Supabase</b><p>لا يوجد اتصال أو تعديل على قواعد بياناتك حالياً.</p></div><span className="toggle-on">محميّة</span></div></div></>}
-      </div>
-      <footer>AI Developer Studio <span>•</span> مساحة تطوير سحابية</footer>
+  return <main className="app-shell" dir="rtl">
+    {sidebarOpen && <><button className="mobile-scrim" aria-label="إغلاق القائمة" onClick={() => setSidebarOpen(false)}/><aside className="chat-sidebar">
+      <div className="sidebar-top"><div className="brand"><div className="brand-mark"><Bot size={22}/></div><b>AI Developer Studio</b></div><button className="square-button sidebar-close" onClick={() => setSidebarOpen(false)} aria-label="إخفاء القائمة"><PanelLeftClose size={18}/></button></div>
+      <button className="new-chat" onClick={newChat}><Plus size={18}/> محادثة جديدة</button>
+      <div className="side-nav">{nav.slice(1).map(item => {const Icon=item.icon;return <button key={item.id} className={tab===item.id?"side-link selected":"side-link"} onClick={()=>{setTab(item.id);setSidebarOpen(false);}}><Icon size={17}/>{item.label}</button>;})}</div>
+      <div className="history-label">المحادثات</div>
+      <div className="history-search"><Search size={15}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="البحث في المحادثات"/></div>
+      <div className="chat-history">{filteredChats.map(chat=><button key={chat.id} className={activeId===chat.id && tab==="chat"?"history-item active":"history-item"} onClick={()=>{setActiveId(chat.id);setTab("chat");setSidebarOpen(false);}}><MessageSquare size={15}/><span>{chat.title}</span></button>)}</div>
+      <div className="sidebar-footer"><div className="user-avatar">AD</div><div><b>مساحة العمل</b><small>{aiReady===true?"المساعد متصل":"إعداد الاتصال مطلوب"}</small></div><MoreHorizontal size={18}/></div>
+    </aside></>}
+    <section className="main-area">
+      <header className="chat-topbar"><div className="top-left"><button className="square-button" onClick={()=>setSidebarOpen(v=>!v)} aria-label="القائمة"><PanelLeftOpen size={19}/></button><span className="top-title">{tab==="chat"?"AI Developer Studio":current}</span><span className="top-version">نسخة تجريبية</span></div><div className="top-status"><span className={aiReady?"status-dot ready":"status-dot"}/>{aiReady===true?"متصل":"المحرك يحتاج إعداداً"}</div></header>
+      {tab==="chat" && <section className="chat-view">
+        <div className="conversation">
+          {messages.length===1 && messages[0]===welcome ? <div className="welcome-screen"><div className="welcome-mark"><Sparkles size={29}/></div><h1>كيف أستطيع مساعدتك في البرمجة؟</h1><p>حلّل مشروعك، افهم الأخطاء، واكتب كوداً أفضل بموافقتك.</p><div className="suggestion-grid"><button onClick={()=>sendMessage("ساعدني في تحليل بنية مشروع GitHub وتحديد نقاط الضعف.")}><Code2 size={19}/><span><b>تحليل مشروع</b><small>افهم بنية الملفات والكود</small></span><ArrowUpRight size={16}/></button><button onClick={()=>sendMessage("ساعدني في تشخيص أخطاء TypeScript وشرح طريقة إصلاحها.")}><TestTube2 size={19}/><span><b>حل مشكلة برمجية</b><small>تشخيص الأخطاء واقتراح الإصلاح</small></span><ArrowUpRight size={16}/></button><button onClick={()=>sendMessage("صمم لي خطة تنفيذ ميزة جديدة مع اختبارات قبل وبعد التعديل.")}><Workflow size={19}/><span><b>بناء ميزة جديدة</b><small>خطة تنفيذ واختبارات ومراجعة</small></span><ArrowUpRight size={16}/></button><button onClick={()=>{setTab("projects");setShowAdd(true);}}><Github size={19}/><span><b>ربط GitHub</b><small>إضافة مستودع إلى مساحة العمل</small></span><ArrowUpRight size={16}/></button></div></div> : <div className="message-list">{messages.map((m,i)=><article key={i} className={m.role==="user"?"message user-message":"message assistant-message"}><div className={m.role==="user"?"message-avatar user-avatar":"message-avatar ai-avatar"}>{m.role==="user"?"أنت":<Bot size={18}/>}</div><div className="message-body"><div className="message-author">{m.role==="user"?"أنت":"AI Developer"}</div><div className="message-text">{m.content}</div></div></article>)}{sending&&<article className="message assistant-message"><div className="message-avatar ai-avatar"><Bot size={18}/></div><div className="message-body"><div className="message-author">AI Developer</div><div className="typing"><i/><i/><i/></div></div></article>}<div ref={bottomRef}/></div>}
+        </div>
+        <div className="composer-wrap"><div className="composer"><textarea value={draft} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();void sendMessage();}}} placeholder="اكتب رسالتك هنا..." rows={1} aria-label="رسالتك للمساعد" /><div className="composer-tools"><div className="composer-left"><button className="tool-button" onClick={()=>setNotice("رفع الملفات غير مفعّل بعد في هذه النسخة.")} aria-label="إرفاق ملف"><Paperclip size={18}/></button><div className="model-wrap"><button className="model-button" onClick={()=>setModelOpen(v=>!v)}>{model==="gpt-4o-mini"?"GPT-4o mini":"GPT-4.1 mini"}<ChevronDown size={14}/></button>{modelOpen&&<div className="model-menu"><button onClick={()=>{setModel("gpt-4o-mini");setModelOpen(false);}}>GPT-4o mini <small>سريع ومتوازن</small></button><button onClick={()=>{setModel("gpt-4.1-mini");setModelOpen(false);}}>GPT-4.1 mini <small>مهام برمجية</small></button></div>}</div></div><button className="send-button" disabled={!draft.trim()||sending} onClick={()=>void sendMessage()} aria-label="إرسال"><Send size={17}/></button></div></div><div className="composer-note">قد يخطئ الذكاء الاصطناعي. راجع الكود والاختبارات قبل اعتماد أي تغيير.</div></div>
+      </section>}
+      {tab==="projects"&&<div className="content-page"><div className="page-heading"><div><div className="eyebrow"><FolderGit2 size={15}/> مساحة المشاريع</div><h1>مشاريع GitHub</h1><p>أضف مستودعاً لقراءة معلوماته وربطه بسياق المحادثة.</p></div><button className="primary-button" onClick={()=>setShowAdd(true)}><Plus size={17}/> إضافة مشروع</button></div>{notice&&<div className="inline-success"><CheckCircle2 size={17}/>{notice}</div>}<div className="project-list">{filteredProjects.map(p=><button className="project-card" key={p.id} onClick={()=>setSelected(p)}><Github size={20}/><span><b>{p.repository.fullName}</b><small>{p.repository.description||"مستودع GitHub"}</small></span><ArrowUpRight size={17}/></button>)}</div>{!filteredProjects.length&&<div className="empty-state"><FolderGit2 size={34}/><h3>لا توجد مشاريع مضافة</h3><p>أضف مستودع GitHub عام للبدء.</p><button className="primary-button" onClick={()=>setShowAdd(true)}><Plus size={16}/> إضافة مشروع</button></div>}</div>}
+      {tab==="tasks"&&<div className="content-page"><div className="empty-state"><Workflow size={35}/><h1>مهام الوكيل</h1><p>سيتم تفعيل تنفيذ المهام بعد ربط بيئة تشغيل آمنة. لن نعرض عمليات وهمية.</p></div></div>}
+      {tab==="approvals"&&<div className="content-page"><div className="empty-state"><ShieldCheck size={35}/><h1>مركز الموافقات</h1><p>لن يتم تطبيق أي تغيير على الملفات قبل عرض الفرق ونتائج الاختبارات والحصول على موافقتك.</p></div></div>}
+      {tab==="settings"&&<div className="content-page"><h1>الإعدادات</h1><div className="settings-card"><b>الموافقة قبل التعديل</b><span>مفعّل دائماً</span><p>يجب مراجعة التغييرات قبل تطبيقها على أي مشروع.</p><hr/><b>بيانات Supabase</b><span>غير متصلة</span><p>لا يوجد تعديل على قواعد بياناتك.</p><hr/><b>محرك الذكاء الاصطناعي</b><span>{aiReady?"متصل":"مفتاح API مطلوب"}</span><p>يلزم إعداد OPENAI_API_KEY كسر آمن في Cloudflare Worker لتشغيل الردود.</p></div></div>}
     </section>
-    {showAdd && <div className="modal-backdrop" onMouseDown={e => {if(e.target === e.currentTarget) setShowAdd(false);}}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="add-title"><div className="modal-head"><div><div className="eyebrow"><Github size={15}/> GitHub</div><h2 id="add-title">إضافة مستودع</h2></div><button className="icon-button" onClick={() => setShowAdd(false)} aria-label="إغلاق"><X size={19}/></button></div><p className="modal-description">أدخل رابط مستودع عام أو بصيغة owner/repository. الفحص للقراءة فقط.</p><form onSubmit={addRepository}><label htmlFor="repository-url">رابط المستودع</label><input id="repository-url" value={repositoryInput} onChange={e => setRepositoryInput(e.target.value)} placeholder="https://github.com/owner/repository" autoFocus required/><div className="modal-security"><LockKeyhole size={15}/> لن يتم تعديل الملفات أو إنشاء commits.</div>{error && <div className="error-message"><AlertCircle size={16}/>{error}</div>}<div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setShowAdd(false)}>إلغاء</button><button type="submit" className="primary-button" disabled={loading || !repositoryInput.trim()}>{loading ? <><LoaderCircle className="spin" size={16}/> جارٍ الفحص...</> : <><Search size={16}/> فحص وإضافة</>}</button></div></form></section></div>}
-    {selected && <div className="modal-backdrop" onMouseDown={e => {if(e.target === e.currentTarget) setSelected(null);}}><section className="modal detail-modal" role="dialog" aria-modal="true"><div className="modal-head"><div><div className="eyebrow"><Github size={15}/> تفاصيل المشروع</div><h2>{selected.repository.fullName}</h2></div><button className="icon-button" onClick={() => setSelected(null)} aria-label="إغلاق"><X size={19}/></button></div><p className="modal-description">{selected.repository.description || "لا يوجد وصف للمستودع."}</p><div className="repo-stats"><div><b>{selected.repository.stars}</b><span>نجوم</span></div><div><b>{selected.repository.forks}</b><span>تفرعات</span></div><div><b>{selected.repository.openIssues}</b><span>مشاكل مفتوحة</span></div></div><div className="detail-line"><span>الفرع الافتراضي</span><b>{selected.repository.defaultBranch}</b></div><div className="detail-line"><span>اللغات</span><b>{selected.repository.languages.join("، ") || "غير محدد"}</b></div>{selected.repository.latestCommit && <div className="detail-line"><span>آخر Commit</span><b>{selected.repository.latestCommit.sha} — {selected.repository.latestCommit.message}</b></div>}<a className="external-link" href={selected.repository.url} target="_blank" rel="noreferrer">فتح المستودع على GitHub <ExternalLink size={15}/></a><div className="modal-security"><LockKeyhole size={15}/> البيانات مقروءة فقط؛ لم يتم تعديل المستودع.</div></section></div>}
+    {showAdd&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setShowAdd(false);}}><section className="modal" role="dialog" aria-modal="true"><div className="modal-head"><h2>إضافة مستودع GitHub</h2><button className="square-button" onClick={()=>setShowAdd(false)}><X size={18}/></button></div><p>أدخل رابط مستودع عام. الفحص للقراءة فقط.</p><form onSubmit={addRepository}><input value={repositoryInput} onChange={e=>setRepositoryInput(e.target.value)} placeholder="https://github.com/owner/repository" required/><div className="modal-security"><ShieldCheck size={15}/> لن يتم تعديل الملفات أو إنشاء commits.</div>{error&&<div className="error-message"><AlertCircle size={15}/>{error}</div>}<div className="modal-actions"><button type="button" className="secondary-button" onClick={()=>setShowAdd(false)}>إلغاء</button><button type="submit" className="primary-button" disabled={loading||!repositoryInput.trim()}>{loading?<LoaderCircle className="spin" size={16}/>:<Search size={16}/>} فحص وإضافة</button></div></form></section></div>}
+    {selected&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setSelected(null);}}><section className="modal" role="dialog" aria-modal="true"><div className="modal-head"><h2>{selected.repository.fullName}</h2><button className="square-button" onClick={()=>setSelected(null)}><X size={18}/></button></div><p>{selected.repository.description||"لا يوجد وصف."}</p><p>الفرع: {selected.repository.defaultBranch} · النجوم: {selected.repository.stars}</p><a className="external-link" href={selected.repository.url} target="_blank" rel="noreferrer">فتح GitHub <ExternalLink size={15}/></a></section></div>}
   </main>;
 }
