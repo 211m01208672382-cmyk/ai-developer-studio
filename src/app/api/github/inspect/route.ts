@@ -1,7 +1,5 @@
 import { NextResponse } from "next/server";
 
-export const runtime = "edge";
-
 function parseRepository(input: unknown) {
   if (typeof input !== "string") return null;
   const value = input.trim().replace(/\.git$/, "");
