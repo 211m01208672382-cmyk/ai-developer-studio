@@ -11,6 +11,38 @@ const STORAGE = "ai-developer-studio.chats.v1";
 const PROJECTS = "ai-developer-studio.projects";
 const welcome: Message = { role: "assistant", content: "أهلاً بك! أنا مساحة التطوير الذكية الخاصة بك. أستطيع مساعدتك في فهم الكود، تحليل الأخطاء، تخطيط الميزات ومراجعة التعديلات.\n\nاربط مستودع GitHub من القائمة الجانبية للبدء. لن أطبّق أي تعديل على مشروعك دون موافقتك." };
 
+function MarkdownText({ content }: { content: string }) {
+  const blocks = content.split("```");
+  return <div className="markdown-content">{blocks.map((block, index) => {
+    if (index % 2 === 1) {
+      const firstBreak = block.indexOf("\n");
+      const language = firstBreak >= 0 ? block.slice(0, firstBreak).trim() : "";
+      const code = firstBreak >= 0 ? block.slice(firstBreak + 1) : block;
+      return <div className="code-block" key={index}><div className="code-toolbar"><span>{language || "code"}</span><button type="button" onClick={() => void navigator.clipboard?.writeText(code)} aria-label="نسخ الكود">نسخ</button></div><pre><code>{code.replace(/\n$/, "")}</code></pre></div>;
+    }
+    return <div key={index}>{block.split("\n").map((line, lineIndex) => {
+      const key = index + "-" + lineIndex;
+      if (!line.trim()) return <div className="markdown-spacer" key={key}/>;
+      if (line.startsWith("### ")) return <h3 key={key}>{inlineMarkdown(line.slice(4))}</h3>;
+      if (line.startsWith("## ")) return <h2 key={key}>{inlineMarkdown(line.slice(3))}</h2>;
+      if (line.startsWith("# ")) return <h1 key={key}>{inlineMarkdown(line.slice(2))}</h1>;
+      if (/^[-*] /.test(line)) return <div className="markdown-list-item" key={key}><span>•</span>{inlineMarkdown(line.slice(2))}</div>;
+      if (/^\d+\. /.test(line)) return <div className="markdown-list-item" key={key}>{line.match(/^\d+\./)?.[0]} {inlineMarkdown(line.replace(/^\d+\. /, ""))}</div>;
+      return <p key={key}>{inlineMarkdown(line)}</p>;
+    })}</div>;
+  })}</div>;
+}
+
+function inlineMarkdown(value: string) {
+  const pieces = value.split(/(`[^`]+`|\*\*[^*]+\*\*)/g);
+  return pieces.map((piece, index) => {
+    if (piece.startsWith("`") && piece.endsWith("`")) return <code className="inline-code" key={index}>{piece.slice(1, -1)}</code>;
+    if (piece.startsWith("**") && piece.endsWith("**")) return <strong key={index}>{piece.slice(2, -2)}</strong>;
+    return <span key={index}>{piece}</span>;
+  });
+}
+
+
 export default function StudioClient() {
   const [tab, setTab] = useState("chat");
   const [chats, setChats] = useState<Chat[]>([]);
@@ -100,7 +132,7 @@ export default function StudioClient() {
       <header className="chat-topbar"><div className="top-left"><button className="square-button" onClick={()=>setSidebarOpen(v=>!v)} aria-label="القائمة"><PanelLeftOpen size={19}/></button><span className="top-title">{tab==="chat"?"AI Developer Studio":current}</span><span className="top-version">نسخة تجريبية</span></div><div className="top-status"><span className={aiReady?"status-dot ready":"status-dot"}/>{aiReady===true?"متصل":"المحرك يحتاج إعداداً"}</div></header>
       {tab==="chat" && <section className="chat-view">
         <div className="conversation">
-          {messages.length===1 && messages[0]===welcome ? <div className="welcome-screen"><div className="welcome-mark"><Sparkles size={29}/></div><h1>كيف أستطيع مساعدتك في البرمجة؟</h1><p>حلّل مشروعك، افهم الأخطاء، واكتب كوداً أفضل بموافقتك.</p><div className="suggestion-grid"><button onClick={()=>sendMessage("ساعدني في تحليل بنية مشروع GitHub وتحديد نقاط الضعف.")}><Code2 size={19}/><span><b>تحليل مشروع</b><small>افهم بنية الملفات والكود</small></span><ArrowUpRight size={16}/></button><button onClick={()=>sendMessage("ساعدني في تشخيص أخطاء TypeScript وشرح طريقة إصلاحها.")}><TestTube2 size={19}/><span><b>حل مشكلة برمجية</b><small>تشخيص الأخطاء واقتراح الإصلاح</small></span><ArrowUpRight size={16}/></button><button onClick={()=>sendMessage("صمم لي خطة تنفيذ ميزة جديدة مع اختبارات قبل وبعد التعديل.")}><Workflow size={19}/><span><b>بناء ميزة جديدة</b><small>خطة تنفيذ واختبارات ومراجعة</small></span><ArrowUpRight size={16}/></button><button onClick={()=>{setTab("projects");setShowAdd(true);}}><Github size={19}/><span><b>ربط GitHub</b><small>إضافة مستودع إلى مساحة العمل</small></span><ArrowUpRight size={16}/></button></div></div> : <div className="message-list">{messages.map((m,i)=><article key={i} className={m.role==="user"?"message user-message":"message assistant-message"}><div className={m.role==="user"?"message-avatar user-avatar":"message-avatar ai-avatar"}>{m.role==="user"?"أنت":<Bot size={18}/>}</div><div className="message-body"><div className="message-author">{m.role==="user"?"أنت":"AI Developer"}</div><div className="message-text">{m.content}</div></div></article>)}{sending&&<article className="message assistant-message"><div className="message-avatar ai-avatar"><Bot size={18}/></div><div className="message-body"><div className="message-author">AI Developer</div><div className="typing"><i/><i/><i/></div></div></article>}<div ref={bottomRef}/></div>}
+          {messages.length===1 && messages[0]===welcome ? <div className="welcome-screen"><div className="welcome-mark"><Sparkles size={29}/></div><h1>كيف أستطيع مساعدتك في البرمجة؟</h1><p>حلّل مشروعك، افهم الأخطاء، واكتب كوداً أفضل بموافقتك.</p><div className="suggestion-grid"><button onClick={()=>sendMessage("ساعدني في تحليل بنية مشروع GitHub وتحديد نقاط الضعف.")}><Code2 size={19}/><span><b>تحليل مشروع</b><small>افهم بنية الملفات والكود</small></span><ArrowUpRight size={16}/></button><button onClick={()=>sendMessage("ساعدني في تشخيص أخطاء TypeScript وشرح طريقة إصلاحها.")}><TestTube2 size={19}/><span><b>حل مشكلة برمجية</b><small>تشخيص الأخطاء واقتراح الإصلاح</small></span><ArrowUpRight size={16}/></button><button onClick={()=>sendMessage("صمم لي خطة تنفيذ ميزة جديدة مع اختبارات قبل وبعد التعديل.")}><Workflow size={19}/><span><b>بناء ميزة جديدة</b><small>خطة تنفيذ واختبارات ومراجعة</small></span><ArrowUpRight size={16}/></button><button onClick={()=>{setTab("projects");setShowAdd(true);}}><Github size={19}/><span><b>ربط GitHub</b><small>إضافة مستودع إلى مساحة العمل</small></span><ArrowUpRight size={16}/></button></div></div> : <div className="message-list">{messages.map((m,i)=><article key={i} className={m.role==="user"?"message user-message":"message assistant-message"}><div className={m.role==="user"?"message-avatar user-avatar":"message-avatar ai-avatar"}>{m.role==="user"?"أنت":<Bot size={18}/>}</div><div className="message-body"><div className="message-author">{m.role==="user"?"أنت":"AI Developer"}</div><div className="message-text"><MarkdownText content={m.content}/></div></div></article>)}{sending&&<article className="message assistant-message"><div className="message-avatar ai-avatar"><Bot size={18}/></div><div className="message-body"><div className="message-author">AI Developer</div><div className="typing"><i/><i/><i/></div></div></article>}<div ref={bottomRef}/></div>}
         </div>
         <div className="composer-wrap"><div className="composer"><textarea value={draft} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();void sendMessage();}}} placeholder="اكتب رسالتك هنا..." rows={1} aria-label="رسالتك للمساعد" /><div className="composer-tools"><div className="composer-left"><button className="tool-button" onClick={()=>setNotice("رفع الملفات غير مفعّل بعد في هذه النسخة.")} aria-label="إرفاق ملف"><Paperclip size={18}/></button><div className="model-wrap"><button className="model-button" onClick={()=>setModelOpen(v=>!v)}>{model==="gpt-4o-mini"?"GPT-4o mini":"GPT-4.1 mini"}<ChevronDown size={14}/></button>{modelOpen&&<div className="model-menu"><button onClick={()=>{setModel("gpt-4o-mini");setModelOpen(false);}}>GPT-4o mini <small>سريع ومتوازن</small></button><button onClick={()=>{setModel("gpt-4.1-mini");setModelOpen(false);}}>GPT-4.1 mini <small>مهام برمجية</small></button></div>}</div></div><button className="send-button" disabled={!draft.trim()||sending} onClick={()=>void sendMessage()} aria-label="إرسال"><Send size={17}/></button></div></div><div className="composer-note">قد يخطئ الذكاء الاصطناعي. راجع الكود والاختبارات قبل اعتماد أي تغيير.</div></div>
       </section>}
