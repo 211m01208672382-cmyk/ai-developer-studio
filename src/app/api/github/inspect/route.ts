@@ -4,8 +4,8 @@ export const runtime = "edge";
 
 function parseRepository(input: unknown) {
   if (typeof input !== "string") return null;
-  const value = input.trim().replace(/\\.git$/, "");
-  const match = value.match(/^(?:https?:\\/\\/github\\.com\\/)?([A-Za-z0-9_.-]+)\\/([A-Za-z0-9_.-]+)\\/?$/);
+  const value = input.trim().replace(/\.git$/, "");
+  const match = value.match(/^(?:https?:\/\/github\.com\/)?([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/?$/);
   if (!match) return null;
   return { owner: match[1], name: match[2] };
 }
@@ -18,9 +18,9 @@ export async function POST(request: Request) {
 
     const headers: HeadersInit = { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" };
     const [repositoryResponse, languagesResponse, commitsResponse] = await Promise.all([
-      fetch(`https://api.github.com/repos/${parsed.owner}/${parsed.name}`, { headers, cache: "no-store" }),
-      fetch(`https://api.github.com/repos/${parsed.owner}/${parsed.name}/languages`, { headers, cache: "no-store" }),
-      fetch(`https://api.github.com/repos/${parsed.owner}/${parsed.name}/commits?per_page=1`, { headers, cache: "no-store" }),
+      fetch(\`https://api.github.com/repos/\${parsed.owner}/\${parsed.name}\`, { headers, cache: "no-store" }),
+      fetch(\`https://api.github.com/repos/\${parsed.owner}/\${parsed.name}/languages\`, { headers, cache: "no-store" }),
+      fetch(\`https://api.github.com/repos/\${parsed.owner}/\${parsed.name}/commits?per_page=1\`, { headers, cache: "no-store" }),
     ]);
     if (repositoryResponse.status === 404) return NextResponse.json({ error: "المستودع غير موجود أو خاص ولا يمكن قراءته دون ربط صلاحيات GitHub." }, { status: 404 });
     if (!repositoryResponse.ok) return NextResponse.json({ error: "تعذر قراءة GitHub حالياً. حاول مرة أخرى بعد قليل." }, { status: 502 });
@@ -39,7 +39,7 @@ export async function POST(request: Request) {
         openIssues: repository.open_issues_count,
         updatedAt: repository.updated_at,
         languages: Object.keys(languages),
-        latestCommit: commits[0] ? { sha: commits[0].sha.slice(0, 7), message: commits[0].commit?.message?.split("\\n")[0] ?? "" } : null
+        latestCommit: commits[0] ? { sha: commits[0].sha.slice(0, 7), message: commits[0].commit?.message?.split("\n")[0] ?? "" } : null
       }
     });
   } catch {
