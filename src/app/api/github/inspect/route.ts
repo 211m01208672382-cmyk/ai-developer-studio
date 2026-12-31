@@ -18,9 +18,9 @@ export async function POST(request: Request) {
 
     const headers: HeadersInit = { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" };
     const [repositoryResponse, languagesResponse, commitsResponse] = await Promise.all([
-      fetch(\`https://api.github.com/repos/\${parsed.owner}/\${parsed.name}\`, { headers, cache: "no-store" }),
-      fetch(\`https://api.github.com/repos/\${parsed.owner}/\${parsed.name}/languages\`, { headers, cache: "no-store" }),
-      fetch(\`https://api.github.com/repos/\${parsed.owner}/\${parsed.name}/commits?per_page=1\`, { headers, cache: "no-store" }),
+      fetch(`https://api.github.com/repos/${parsed.owner}/${parsed.name}`, { headers, cache: "no-store" }),
+      fetch(`https://api.github.com/repos/${parsed.owner}/${parsed.name}/languages`, { headers, cache: "no-store" }),
+      fetch(`https://api.github.com/repos/${parsed.owner}/${parsed.name}/commits?per_page=1`, { headers, cache: "no-store" }),
     ]);
     if (repositoryResponse.status === 404) return NextResponse.json({ error: "المستودع غير موجود أو خاص ولا يمكن قراءته دون ربط صلاحيات GitHub." }, { status: 404 });
     if (!repositoryResponse.ok) return NextResponse.json({ error: "تعذر قراءة GitHub حالياً. حاول مرة أخرى بعد قليل." }, { status: 502 });
