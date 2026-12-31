@@ -1,0 +1,4 @@
+# Copy to .dev.vars for local-only secrets. Never commit real values.
+# AI_PROVIDER=
+# AI_BASE_URL=
+# AI_API_KEY=
