@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Activity, Bot, Boxes, CheckCheck, CircleHelp, Cloud, Code2, ExternalLink, FolderGit2, GitBranch, Github, LockKeyhole, Plus, Search, Settings2, ShieldCheck, Sparkles, TestTube2, Workflow, X, LoaderCircle, ArrowUpRight, AlertCircle, CheckCircle2 } from "lucide-react";
 
 type Repo = { fullName: string; description: string | null; url: string; defaultBranch: string; visibility: string; stars: number; forks: number; openIssues: number; updatedAt: string; languages: string[]; latestCommit: { sha: string; message: string } | null };
@@ -18,10 +18,26 @@ export default function StudioClient() {
   const [repositoryInput, setRepositoryInput] = useState("");
   const [query, setQuery] = useState("");
   const [projects, setProjects] = useState<Project[]>([]);
+  const [projectsLoaded, setProjectsLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [selected, setSelected] = useState<Project | null>(null);
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("ai-developer-studio.projects");
+      if (saved) setProjects(JSON.parse(saved) as Project[]);
+    } catch {
+      window.localStorage.removeItem("ai-developer-studio.projects");
+    } finally {
+      setProjectsLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (projectsLoaded) window.localStorage.setItem("ai-developer-studio.projects", JSON.stringify(projects));
+  }, [projects, projectsLoaded]);
+
   const filtered = useMemo(() => projects.filter(p => p.repository.fullName.toLowerCase().includes(query.toLowerCase())), [projects, query]);
 
   async function addRepository(event: React.FormEvent<HTMLFormElement>) {
