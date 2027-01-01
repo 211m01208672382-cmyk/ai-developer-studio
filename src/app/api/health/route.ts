@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 
 export const dynamic = "force-dynamic";
-export const runtime = "edge";
 
 export async function GET() {
   let configured = Boolean(process.env.OPENAI_API_KEY);
@@ -17,7 +16,7 @@ export async function GET() {
   return NextResponse.json({
     status: "ok",
     service: "ai-developer-studio-web",
-    version: "0.4.0",
+    version: "0.4.1",
     aiEngine: configured ? "configured" : "not_configured",
     approvalRequired: true,
     timestamp: new Date().toISOString()
