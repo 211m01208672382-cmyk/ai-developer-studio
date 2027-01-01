@@ -2,7 +2,7 @@ name: Deploy AI Developer Studio to Cloudflare
 
 on:
   push:
-    branches: ["main"]
+    branches: ["main", "build/eigent-developer-studio"]
   workflow_dispatch:
 
 permissions:
@@ -21,14 +21,21 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
       - name: Install dependencies
         run: npm install --no-audit --no-fund
-      - name: Build and deploy to Cloudflare Workers
+      - name: Validate required Cloudflare credentials
         shell: bash
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            echo "::notice::Deployment skipped. Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets."
-            exit 0
+            echo "::error::Deployment cannot run. Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in repository Actions secrets."
+            exit 1
           fi
+      - name: Typecheck and lint
+        run: |
+          npm run typecheck
+          npm run lint
+      - name: Build and deploy to Cloudflare Workers
+        run: |
           npx opennextjs-cloudflare build
           npx wrangler deploy
