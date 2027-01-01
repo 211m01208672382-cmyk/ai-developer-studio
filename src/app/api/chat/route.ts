@@ -1,10 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 
-export const runtime = "edge";
-
 function getApiKey(): string | undefined {
-  // Local development can use .env.local; deployed Workers use a secret binding.
   if (process.env.OPENAI_API_KEY) return process.env.OPENAI_API_KEY;
   try {
     const context = getCloudflareContext();
